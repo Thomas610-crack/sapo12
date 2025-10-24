@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Defensa Zombi (Zombie Defense)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Estilos personalizados para el juego */
+        body {
+            font-family: 'Inter', sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            background-color: #1a202c; /* Fondo oscuro (dark blue/black) */
+            color: #ffffff;
+            padding: 20px;
+        }
+
+        .game-container {
+            width: 100%;
+            max-width: 800px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+            border-radius: 12px;
+            overflow: hidden;
+            background-color: #2d3748; /* Contenedor gris oscuro */
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        #gameCanvas {
+            display: block;
+            background-color: #374151; /* Fondo de juego más oscuro */
+            border: 4px solid #f56565; /* Borde rojo de peligro */
+            box-shadow: inset 0 0 15px rgba(0, 0, 0, 0.3);
+            width: 100%;
+            max-height: 80vh;
+        }
+
+        .control-panel {
+            padding: 16px;
+            width: 100%;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background-color: #1a202c;
+        }
+
+        .game-button {
+            padding: 10px 20px;
+            background-color: #48bb78; /* Verde menta para iniciar */
+            color: white;
+            font-weight: bold;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: background-color 0.2s, transform 0.1s, box-shadow 0.2s;
+            box-shadow: 0 4px #38a169;
+        }
+
+        .game-button:hover {
+            background-color: #38a169;
+        }
+
+        .game-button:active {
+            transform: translateY(2px);
+            box-shadow: 0 2px #38a169;
+        }
+        
+        .score-info {
+            font-size: 1.25rem;
+            font-weight: 700;
+            color: #f6ad55; /* Naranja para el score */
+        }
+
+        /* Responsive adjustments for canvas height */
+        @media (min-width: 640px) {
+            #gameCanvas {
+                height: 500px; /* Altura fija en desktop */
+            }
+        }
+        @media (max-width: 639px) {
+             #gameCanvas {
+                height: 400px; /* Altura más pequeña en móvil */
+            }
+        }
+
+        /* Estilos para controles móviles */
+        .mobile-controls {
+            display: none;
+        }
+        @media (max-width: 639px) {
+            .mobile-controls {
+                display: flex;
+                justify-content: space-around;
+                width: 100%;
+                padding: 10px 0;
+                background-color: #2d3748;
+                border-top: 1px solid #4a5568;
+            }
+            .mobile-button {
+                padding: 15px 25px;
+                background-color: #3182ce; /* Azul para mover */
+                color: white;
+                font-weight: bold;
+                border-radius: 50%;
+                font-size: 1.5rem;
+                cursor: pointer;
+                user-select: none;
+                box-shadow: 0 3px #2b6cb0;
+            }
+            .mobile-button:active {
+                transform: translateY(1px);
+                box-shadow: 0 2px #2b6cb0;
+            }
+            .mobile-shoot {
+                background-color: #f56565; /* Rojo para disparar */
+                box-shadow: 0 3px #e53e3e;
+            }
+            .mobile-shoot:active {
+                box-shadow: 0 2px #e53e3e;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="game-container">
+        <h1 class="text-3xl font-extrabold text-white p-4">Defensa Zombi 🧟</h1>
+        
+        <div class="control-panel">
+            <div class="score-info" id="scoreDisplay">Puntuación: 0 | Nivel: 1</div>
+            <button class="game-button" id="startButton">Iniciar (Teclas WASD o ⬅️⬆️⬇️➡️)</button>
+        </div>
+        
+        <canvas id="gameCanvas"></canvas>
+
+        <div class="mobile-controls">
+            <button class="mobile-button" id="moveLeft" data-key="A">⬅️</button>
+            <button class="mobile-button mobile-shoot" id="shootButton">🔫</button>
+            <button class="mobile-button" id="moveRight" data-key="D">➡️</button>
+        </div>
+        
+        <div id="messageBox" class="hidden fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center z-10">
+            <div class="bg-gray-800 p-8 rounded-xl shadow-2xl text-center transform transition-all scale-100 max-w-sm border-4 border-red-500">
+                <h3 class="text-3xl font-bold text-red-400 mb-4" id="messageTitle"></h3>
+                <p class="text-lg text-gray-200 mb-6" id="messageText"></p>
+                <button class="game-button bg-red-600 hover:bg-red-700 shadow-red-800" onclick="hideMessage()">Aceptar</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- Canvas Setup ---
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const startButton = document.getElementById('startButton');
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        const messageBox = document.getElementById('messageBox');
+        const messageTitle = document.getElementById('messageTitle');
+        const messageText = document.getElementById('messageText');
+
+        // Mobile Controls
+        const moveLeftBtn = document.getElementById('moveLeft');
+        const moveRightBtn = document.getElementById('moveRight');
+        const shootButton = document.getElementById('shootButton');
+
+        // --- Game State ---
+        let gameLoopId;
+        let isGameRunning = false;
+        let score = 0;
+        let level = 1;
+        let lives = 3;
+        
+        // --- Dimensions ---
+        let gameWidth;
+        let gameHeight;
+
+        // --- Player ---
+        const player = {
+            width: 50,
+            height: 50,
+            x: 0,
+            y: 0,
+            speed: 5,
+            color: '#38bdf8' // Azul cielo
+        };
+
+        // --- Bullets ---
+        const bullets = [];
+        const bulletProperties = {
+            radius: 4,
+            speed: 8,
+            color: '#fef08a', // Amarillo
+            cooldown: 200, // ms
+            lastShot: 0
+        };
+
+        // --- Zombies ---
+        const zombies = [];
+        const zombieProperties = {
+            width: 30,
+            height: 30,
+            minSpeed: 0.5,
+            maxSpeed: 1.5,
+            spawnRate: 1000, // ms
+            lastSpawn: 0
+        };
+
+        // --- Input Handling ---
+        const keys = {};
+
+        function updateDimensions() {
+            gameWidth = canvas.clientWidth;
+            gameHeight = canvas.clientHeight;
+            canvas.width = gameWidth;
+            canvas.height = gameHeight;
+            
+            // Set initial player position (bottom center)
+            player.x = (gameWidth - player.width) / 2;
+            player.y = gameHeight - player.height - 10;
+        }
+
+        function initGame() {
+            updateDimensions();
+            score = 0;
+            level = 1;
+            lives = 3;
+            zombies.length = 0;
+            bullets.length = 0;
+            zombieProperties.minSpeed = 0.5;
+            zombieProperties.maxSpeed = 1.5;
+            zombieProperties.spawnRate = 1000;
+            player.x = (gameWidth - player.width) / 2;
+            updateScoreDisplay();
+        }
+
+        function updateScoreDisplay() {
+            scoreDisplay.textContent = `Puntuación: ${score} | Nivel: ${level} | Vidas: ${lives} ❤️`;
+        }
+
+        // --- Drawing Functions ---
+
+        function drawPlayer() {
+            ctx.fillStyle = player.color;
+            ctx.fillRect(player.x, player.y, player.width, player.height);
+            // Simple gun barrel (cañón)
+            ctx.fillStyle = '#cbd5e1'; // Gris
+            ctx.fillRect(player.x + player.width / 2 - 2, player.y - 10, 4, 10);
+        }
+
+        function drawBullets() {
+            bullets.forEach(bullet => {
+                ctx.beginPath();
+                ctx.arc(bullet.x, bullet.y, bulletProperties.radius, 0, Math.PI * 2);
+                ctx.fillStyle = bulletProperties.color;
+                ctx.fill();
+                ctx.closePath();
+            });
+        }
+
+        function drawZombies() {
+            zombies.forEach(z => {
+                ctx.fillStyle = z.color;
+                ctx.fillRect(z.x, z.y, zombieProperties.width, zombieProperties.height);
+                // Draw eyes (Ojos)
+                ctx.fillStyle = 'black';
+                ctx.fillRect(z.x + zombieProperties.width * 0.2, z.y + zombieProperties.height * 0.3, 5, 5);
+                ctx.fillRect(z.x + zombieProperties.width * 0.7, z.y + zombieProperties.height * 0.3, 5, 5);
+            });
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, gameWidth, gameHeight);
+            drawPlayer();
+            drawBullets();
+            drawZombies();
+        }
+
+        // --- Game Logic ---
+
+        function handleInput() {
+            if (keys['A'] || keys['a'] || keys['ArrowLeft']) {
+                player.x -= player.speed;
+            }
+            if (keys['D'] || keys['d'] || keys['ArrowRight']) {
+                player.x += player.speed;
+            }
+            if (keys[' '] || keys['Space']) {
+                shootBullet();
+            }
+
+            // Keep player within bounds
+            if (player.x < 0) player.x = 0;
+            if (player.x + player.width > gameWidth) player.x = gameWidth - player.width;
+        }
+        
+        function spawnZombie() {
+            const now = Date.now();
+            if (now - zombieProperties.lastSpawn > zombieProperties.spawnRate) {
+                // Determine zombie speed based on current level
+                let speed = zombieProperties.minSpeed + (Math.random() * (zombieProperties.maxSpeed - zombieProperties.minSpeed));
+                
+                // Create new zombie
+                zombies.push({
+                    x: Math.random() * (gameWidth - zombieProperties.width),
+                    y: -zombieProperties.height,
+                    speed: speed,
+                    color: '#4c7c4c' // Verde de zombi
+                });
+
+                zombieProperties.lastSpawn = now;
+            }
+        }
+
+        function shootBullet() {
+            const now = Date.now();
+            if (now - bulletProperties.lastShot > bulletProperties.cooldown) {
+                bullets.push({
+                    x: player.x + player.width / 2,
+                    y: player.y
+                });
+                bulletProperties.lastShot = now;
+            }
+        }
+
+        function updateObjects() {
+            // 1. Move Bullets
+            for (let i = 0; i < bullets.length; i++) {
+                bullets[i].y -= bulletProperties.speed;
+                // Remove bullets that go off screen
+                if (bullets[i].y < -bulletProperties.radius) {
+                    bullets.splice(i, 1);
+                    i--;
+                }
+            }
+
+            // 2. Move Zombies
+            for (let i = 0; i < zombies.length; i++) {
+                zombies[i].y += zombies[i].speed;
+
+                // Check if zombie reached the bottom (loss of life)
+                if (zombies[i].y + zombieProperties.height > player.y + 10) {
+                    lives--;
+                    zombies.splice(i, 1);
+                    i--;
+
+                    if (lives <= 0) {
+                        endGame();
+                        return;
+                    }
+                    updateScoreDisplay();
+                }
+            }
+
+            // 3. Check Collisions (Bullet vs Zombie)
+            for (let i = 0; i < bullets.length; i++) {
+                for (let j = 0; j < zombies.length; j++) {
+                    const b = bullets[i];
+                    const z = zombies[j];
+
+                    if (b.x > z.x && b.x < z.x + zombieProperties.width &&
+                        b.y > z.y && b.y < z.y + zombieProperties.height) {
+                        
+                        // Hit! Remove both
+                        bullets.splice(i, 1);
+                        zombies.splice(j, 1);
+                        i--; // Adjust bullet index
+                        j--; // Adjust zombie index
+                        
+                        score += 10;
+                        checkLevelUp();
+                        updateScoreDisplay();
+                        break; // Move to the next bullet
+                    }
+                }
+            }
+        }
+
+        function checkLevelUp() {
+            const newLevel = Math.floor(score / 200) + 1;
+            if (newLevel > level) {
+                level = newLevel;
+                // Increase difficulty
+                zombieProperties.minSpeed += 0.2;
+                zombieProperties.maxSpeed += 0.3;
+                zombieProperties.spawnRate = Math.max(200, zombieProperties.spawnRate - 100); // Faster spawn, but minimum 200ms
+                
+                showMessage("¡Nivel Subido!", `Has alcanzado el Nivel ${level}. ¡Cuidado, se mueven más rápido!`);
+            }
+        }
+
+        function gameLoop(timestamp) {
+            if (!isGameRunning) return;
+            
+            handleInput();
+            spawnZombie();
+            updateObjects();
+            draw();
+
+            gameLoopId = requestAnimationFrame(gameLoop);
+        }
+
+        function startGame() {
+            if (isGameRunning) return;
+            initGame();
+            isGameRunning = true;
+            startButton.textContent = "¡Defensa Activa!";
+            startButton.disabled = true;
+            gameLoop();
+        }
+
+        function endGame() {
+            isGameRunning = false;
+            cancelAnimationFrame(gameLoopId);
+            showMessage("¡HAS SIDO INVADIDO!", `Tu defensa colapsó en el Nivel ${level} con una Puntuación de ${score}. ¡Inténtalo de nuevo!`);
+            startButton.textContent = "Volver a Jugar";
+            startButton.disabled = false;
+        }
+
+        function showMessage(title, text) {
+            messageTitle.textContent = title;
+            messageText.textContent = text;
+            messageBox.classList.remove('hidden');
+            startButton.disabled = false;
+        }
+
+        function hideMessage() {
+            messageBox.classList.add('hidden');
+        }
+
+        // --- Event Listeners ---
+
+        // Teclado
+        document.addEventListener('keydown', (e) => {
+            keys[e.key] = true;
+            if (isGameRunning && (e.key === ' ' || e.key === 'Space')) {
+                e.preventDefault(); // Evita el scroll con la barra espaciadora
+            }
+        });
+
+        document.addEventListener('keyup', (e) => {
+            keys[e.key] = false;
+        });
+
+        // Botón de Inicio
+        startButton.addEventListener('click', startGame);
+        
+        // Redimensionamiento
+        window.addEventListener('resize', updateDimensions);
+
+        // Controles Móviles (Touch/Click)
+        const moveStart = (key) => () => keys[key] = true;
+        const moveEnd = (key) => () => keys[key] = false;
+
+        // Mover Izquierda/Derecha
+        moveLeftBtn.addEventListener('mousedown', moveStart('A'));
+        moveLeftBtn.addEventListener('mouseup', moveEnd('A'));
+        moveLeftBtn.addEventListener('touchstart', moveStart('A'));
+        moveLeftBtn.addEventListener('touchend', moveEnd('A'));
+
+        moveRightBtn.addEventListener('mousedown', moveStart('D'));
+        moveRightBtn.addEventListener('mouseup', moveEnd('D'));
+        moveRightBtn.addEventListener('touchstart', moveStart('D'));
+        moveRightBtn.addEventListener('touchend', moveEnd('D'));
+
+        // Disparar
+        shootButton.addEventListener('click', shootBullet);
+        shootButton.addEventListener('touchstart', (e) => {
+             e.preventDefault();
+             shootBullet();
+        });
+
+
+        // --- Initialization ---
+        window.onload = function() {
+            initGame();
+            showMessage("¡Bienvenido a la Defensa Zombi!", "Usa las teclas A/D o las flechas para moverte y la barra espaciadora para disparar. En móvil, usa los botones táctiles.");
+        };
+    </script>
+
+</body>
+</html>
